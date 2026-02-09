@@ -1,38 +1,43 @@
-from phase1 import detect_thick_walls
-from phase2_clean import clean_structure
-from boundary_seperation import separate_boundaries
+import os
+import cv2
+from preprocessing import preprocess_image
+from vectorization import extract_vectors
+from wall_filtering import classify_and_filter_vectors, filter_lonely_lines
+from wall_clustering import cluster_vertical_walls, cluster_horizontal_walls
+from centerline_visualization import draw_centerlines
 
+def main():
+    # Fix: Create directories before processing
+    os.makedirs("data/processed_images", exist_ok=True)
+    os.makedirs("data/raw_images", exist_ok=True)
 
-img = input("Enter image path: ")
+    path = input("Enter image path: ").strip().replace('"', '')
+    if not os.path.exists(path):
+        print(f"File not found: {path}")
+        return
+    
+    name = os.path.splitext(os.path.basename(path))[0]
+    edge_out = f"data/processed_images/{name}_edges.png"
+    final_out = f"data/raw_images/{name}_centerlines.png"
 
-detect_thick_walls(img, "phase1.png")
-clean_structure("phase1.png", "phase2_clean.png")
+    # Step 1: Preprocessing & Extraction
+    preprocess_image(path, edge_out)
+    vectors = extract_vectors(edge_out)
 
-print("Phase 2 complete.")
+    # Step 2: Directional Separation & Noise Removal (Lonely Line Filter)
+    v_raw, h_raw = classify_and_filter_vectors(vectors)
+    v_walls = filter_lonely_lines(v_raw, gap_threshold=8)
+    h_walls = filter_lonely_lines(h_raw, gap_threshold=8)
 
-from structural_walls import detect_structural_walls
+    # Step 3: Clustering with 8px Threshold
+    v_centers = cluster_vertical_walls(v_walls)
+    h_centers = cluster_horizontal_walls(h_walls)
 
-img = input("Enter complex plan image: ")
+    # Step 4: High-Contrast Visualization
+    img_shape = cv2.imread(edge_out, 0).shape
+    draw_centerlines(v_centers, h_centers, img_shape, final_out)
+    
+    print(f"🎉 Success! Final output image saved at: {final_out}")
 
-detect_structural_walls(img, "STRUCTURAL_WALLS.png")
-
-print("Structural wall detection complete")
-
-separate_boundaries(
-    "STRUCTURAL_WALLS.png",
-    "OUTER_BOUNDARY.png",
-    "INNER_WALLS.png"
-)
-
-from room_detection import detect_rooms
-detect_rooms("STRUCTURAL_WALLS_REFINED.png", "ROOMS.png")
-
-from wall_refinement import refine_walls
-refine_walls("STRUCTURAL_WALLS.png", "STRUCTURAL_WALLS_REFINED.png")
-
-from structural_walls import detect_structural_walls
-
-img_path = input("Enter image path: ")
-
-detect_structural_walls(img_path, "STRUCTURAL_WALLS.png")
-print("Phase 2 complete.")
+if __name__ == "__main__":
+    main()
